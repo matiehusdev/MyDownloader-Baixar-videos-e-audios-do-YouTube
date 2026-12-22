@@ -12,11 +12,17 @@ import logoHorizontalDark from './assets/logo-horizontal-dark.png';
 import logoHorizontalLight from './assets/logo-horizontal-light.png';
 import {
   FORMAT_PRESETS,
+  PLATFORMS,
+  detectPlatformFromUrl,
+  getPlatformFolderName,
+  getPlatformInfo,
   getPresetMediaKind,
   type AppSettings,
+  type CookiesBrowser,
   type DownloadProgressEvent,
   type FormatPresetId,
   type MediaKind,
+  type PlatformId,
   type ThemeMode,
 } from '../shared/types';
 import { SettingsModal } from './components/SettingsModal';
@@ -30,14 +36,23 @@ const INITIAL_PROGRESS: DownloadProgressEvent = {
 const MP4_PRESETS = FORMAT_PRESETS.filter((p) => p.group === 'MP4 (Vídeo)');
 const MP3_PRESETS = FORMAT_PRESETS.filter((p) => p.group === 'MP3 (Áudio)');
 
+function joinWindowsPath(baseDir: string, subFolder: string): string {
+  if (!baseDir) return '';
+  const trimmed = baseDir.replace(/[\\/]+$/, '');
+  return `${trimmed}\\${subFolder}`;
+}
+
 export function App() {
   const [settings, setSettings] = useState<AppSettings>({
     theme: 'system',
     downloadDirMp4: '',
     downloadDirMp3: '',
+    cookiesBrowser: 'none',
   });
+  const [platform, setPlatform] = useState<PlatformId>('youtube');
   const [url, setUrl] = useState('');
-  const [preset, setPreset] = useState<FormatPresetId>('mp4-1080');
+  const [youtubePreset, setYoutubePreset] =
+    useState<FormatPresetId>('mp4-1080');
   const [progress, setProgress] =
     useState<DownloadProgressEvent>(INITIAL_PROGRESS);
   const [lastDownloadDir, setLastDownloadDir] = useState<string>('');
@@ -55,19 +70,40 @@ export function App() {
     return unsubscribe;
   }, []);
 
-  const activeMediaKind = getPresetMediaKind(preset);
+  const platformInfo = getPlatformInfo(platform);
+  const activePreset: FormatPresetId =
+    platform === 'youtube' ? youtubePreset : 'mp4-best';
+  const activeMediaKind = getPresetMediaKind(activePreset);
   const activeDownloadDir =
     activeMediaKind === 'mp3'
       ? settings.downloadDirMp3
-      : settings.downloadDirMp4;
+      : joinWindowsPath(
+          settings.downloadDirMp4,
+          getPlatformFolderName(platform),
+        );
 
   const isBusy =
     progress.state === 'fetching' ||
     progress.state === 'downloading' ||
     progress.state === 'converting';
 
+  const handleUrlChange = (nextUrl: string) => {
+    setUrl(nextUrl);
+    const detected = detectPlatformFromUrl(nextUrl);
+    if (detected && detected !== platform) {
+      setPlatform(detected);
+    }
+  };
+
   const handleThemeChange = async (theme: ThemeMode) => {
     const updated = await window.mydownloader.updateSettings({ theme });
+    setSettings(updated);
+  };
+
+  const handleCookiesBrowserChange = async (cookiesBrowser: CookiesBrowser) => {
+    const updated = await window.mydownloader.updateSettings({
+      cookiesBrowser,
+    });
     setSettings(updated);
   };
 
@@ -84,7 +120,7 @@ export function App() {
 
   const handleOpenFolder = async (folderPath?: string) => {
     await window.mydownloader.openFolder(
-      folderPath || lastDownloadDir || activeDownloadDir,
+      folderPath || progress.outputDir || lastDownloadDir || activeDownloadDir,
     );
   };
 
@@ -97,16 +133,33 @@ export function App() {
       setProgress({
         state: 'error',
         percent: 0,
-        errorMessage: 'Cole um link do YouTube antes de iniciar o download.',
+        errorMessage: `Cole um link do ${platformInfo.label} antes de iniciar o download.`,
       });
       return;
     }
 
-    setLastDownloadDir(activeDownloadDir);
+    const detected = detectPlatformFromUrl(trimmed);
+    const targetPlatform = detected ?? platform;
+    if (detected && detected !== platform) {
+      setPlatform(detected);
+    }
+
+    const targetPreset: FormatPresetId =
+      targetPlatform === 'youtube' ? youtubePreset : 'mp4-best';
+    const targetDir =
+      targetPlatform === 'youtube' && getPresetMediaKind(targetPreset) === 'mp3'
+        ? settings.downloadDirMp3
+        : joinWindowsPath(
+            settings.downloadDirMp4,
+            getPlatformFolderName(targetPlatform),
+          );
+
+    setLastDownloadDir(targetDir);
 
     const result = await window.mydownloader.startDownload({
       url: trimmed,
-      preset,
+      platform: targetPlatform,
+      preset: targetPreset,
     });
 
     if (!result.ok && result.error) {
@@ -169,19 +222,42 @@ export function App() {
       </header>
 
       <main className="main-content">
+        <div
+          className="platform-tabs"
+          role="tablist"
+          aria-label="Plataforma de download"
+        >
+          {PLATFORMS.map((item) => {
+            const isActive = platform === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                className={`platform-tab ${isActive ? 'is-active' : ''}`}
+                onClick={() => setPlatform(item.id)}
+                disabled={isBusy}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
         <form className="form-card" onSubmit={handleSubmit}>
           <div className="field">
-            <label htmlFor="youtube-url" className="field-label">
-              Link do vídeo do YouTube
+            <label htmlFor="video-url" className="field-label">
+              Link do vídeo do {platformInfo.label}
             </label>
             <div className="input-wrapper">
               <input
-                id="youtube-url"
+                id="video-url"
                 type="url"
                 className="text-input"
-                placeholder="https://www.youtube.com/watch?v=..."
+                placeholder={platformInfo.placeholder}
                 value={url}
-                onChange={(e) => setUrl(e.target.value)}
+                onChange={(e) => handleUrlChange(e.target.value)}
                 disabled={isBusy}
                 autoFocus
               />
@@ -202,28 +278,43 @@ export function App() {
             <label htmlFor="format-preset" className="field-label">
               Formato para download
             </label>
-            <select
-              id="format-preset"
-              className="select-input"
-              value={preset}
-              onChange={(e) => setPreset(e.target.value as FormatPresetId)}
-              disabled={isBusy}
-            >
-              <optgroup label="MP4 (Vídeo)">
-                {MP4_PRESETS.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="MP3 (Áudio)">
-                {MP3_PRESETS.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
+            {platform === 'youtube' ? (
+              <select
+                id="format-preset"
+                className="select-input"
+                value={youtubePreset}
+                onChange={(e) =>
+                  setYoutubePreset(e.target.value as FormatPresetId)
+                }
+                disabled={isBusy}
+              >
+                <optgroup label="MP4 (Vídeo)">
+                  {MP4_PRESETS.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="MP3 (Áudio)">
+                  {MP3_PRESETS.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            ) : (
+              <select
+                id="format-preset"
+                className="select-input"
+                value="mp4-best"
+                disabled
+              >
+                <option value="mp4-best">
+                  MP4 — Melhor qualidade (Vídeo)
+                </option>
+              </select>
+            )}
           </div>
 
           {!isBusy ? (
@@ -307,7 +398,11 @@ export function App() {
                 <button
                   type="button"
                   className="secondary-button"
-                  onClick={() => handleOpenFolder(lastDownloadDir || activeDownloadDir)}
+                  onClick={() =>
+                    handleOpenFolder(
+                      progress.outputDir || lastDownloadDir || activeDownloadDir,
+                    )
+                  }
                 >
                   <FolderOpen size={14} />
                   <span>Abrir pasta</span>
@@ -326,8 +421,10 @@ export function App() {
         <div className="footer-path" title={activeDownloadDir}>
           <Folder size={14} />
           <span>
-            {activeMediaKind.toUpperCase()}:{' '}
-            {activeDownloadDir || 'Carregando pasta...'}
+            {activeMediaKind === 'mp3'
+              ? 'MP3'
+              : `MP4 (${platformInfo.label})`}
+            : {activeDownloadDir || 'Carregando pasta...'}
           </span>
         </div>
         <button
@@ -345,6 +442,7 @@ export function App() {
         settings={settings}
         onClose={() => setIsSettingsOpen(false)}
         onThemeChange={handleThemeChange}
+        onCookiesBrowserChange={handleCookiesBrowserChange}
         onSelectFolder={handleSelectFolder}
         onOpenFolder={handleOpenFolder}
       />

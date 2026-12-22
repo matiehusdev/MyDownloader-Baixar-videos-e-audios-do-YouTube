@@ -1,8 +1,8 @@
 {
   "name": "mydownloader",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": "MyDownloader",
-  "description": "Aplicativo desktop simples para baixar vídeos e áudios do YouTube em MP3 e MP4.",
+  "description": "Aplicativo desktop simples para baixar vídeos e áudios do YouTube, Instagram e TikTok.",
   "private": true,
   "main": "dist/electron/electron/main.js",
   "scripts": {

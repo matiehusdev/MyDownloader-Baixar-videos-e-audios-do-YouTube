@@ -1,4 +1,17 @@
+import type { PlatformId } from './platform';
+
+export type { PlatformId } from './platform';
+export {
+  PLATFORMS,
+  detectPlatformFromUrl,
+  getPlatformFolderName,
+  getPlatformInfo,
+  isValidPlatformUrl,
+} from './platform';
+
 export type ThemeMode = 'light' | 'dark' | 'system';
+
+export type CookiesBrowser = 'none' | 'chrome' | 'edge' | 'firefox';
 
 export type MediaKind = 'mp4' | 'mp3';
 
@@ -35,6 +48,7 @@ export interface AppSettings {
   theme: ThemeMode;
   downloadDirMp4: string;
   downloadDirMp3: string;
+  cookiesBrowser: CookiesBrowser;
 }
 
 export type DownloadState =
@@ -53,11 +67,13 @@ export interface DownloadProgressEvent {
   eta?: string;
   title?: string;
   outputPath?: string;
+  outputDir?: string;
   errorMessage?: string;
 }
 
 export interface StartDownloadRequest {
   url: string;
+  platform: PlatformId;
   preset: FormatPresetId;
 }
 

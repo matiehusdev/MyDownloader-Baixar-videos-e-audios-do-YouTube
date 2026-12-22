@@ -1,18 +1,30 @@
 import fs from 'node:fs';
 import { spawn, type ChildProcess } from 'node:child_process';
-import type {
-  ActionResult,
-  DownloadProgressEvent,
-  FormatPresetId,
+import {
+  getPlatformInfo,
+  type ActionResult,
+  type CookiesBrowser,
+  type DownloadProgressEvent,
+  type FormatPresetId,
+  type PlatformId,
 } from '../src/shared/types';
 import { ensureYtDlpBinary, getFfmpegPath } from './binaries';
 import {
   buildYtDlpArgs,
-  isValidYouTubeUrl,
+  formatDownloadError,
+  isValidPlatformUrl,
   parseProgressLine,
 } from './ytdlpArgs';
 
 type ProgressListener = (event: DownloadProgressEvent) => void;
+
+export interface StartDownloadParams {
+  url: string;
+  platform: PlatformId;
+  preset: FormatPresetId;
+  downloadDir: string;
+  cookiesBrowser: CookiesBrowser;
+}
 
 export class DownloadManager {
   private activeProcess: ChildProcess | null = null;
@@ -26,11 +38,11 @@ export class DownloadManager {
   }
 
   public async start(
-    url: string,
-    preset: FormatPresetId,
-    downloadDir: string,
+    params: StartDownloadParams,
     emit: ProgressListener,
   ): Promise<ActionResult> {
+    const { url, platform, preset, downloadDir, cookiesBrowser } = params;
+
     if (this.activeProcess) {
       return {
         ok: false,
@@ -38,10 +50,11 @@ export class DownloadManager {
       };
     }
 
-    if (!isValidYouTubeUrl(url)) {
+    if (!isValidPlatformUrl(url, platform)) {
+      const label = getPlatformInfo(platform).label;
       return {
         ok: false,
-        error: 'Informe um link válido de vídeo do YouTube.',
+        error: `Informe um link válido de vídeo do ${label}.`,
       };
     }
 
@@ -63,6 +76,7 @@ export class DownloadManager {
     emit({
       state: 'fetching',
       percent: 0,
+      outputDir: downloadDir,
     });
 
     let ytdlpPath: string;
@@ -80,7 +94,14 @@ export class DownloadManager {
     }
 
     const ffmpegPath = getFfmpegPath();
-    const args = buildYtDlpArgs(url, preset, downloadDir, ffmpegPath);
+    const args = buildYtDlpArgs({
+      url,
+      platform,
+      preset,
+      downloadDir,
+      ffmpegPath,
+      cookiesBrowser,
+    });
 
     const child = spawn(ytdlpPath, args, {
       windowsHide: true,
@@ -102,6 +123,7 @@ export class DownloadManager {
           state: 'downloading',
           percent: this.currentPercent,
           title: this.currentTitle,
+          outputDir: downloadDir,
         });
       } else if (parsed.type === 'file') {
         this.currentOutputPath = parsed.outputPath;
@@ -113,6 +135,7 @@ export class DownloadManager {
           speed: parsed.speed,
           eta: parsed.eta,
           title: this.currentTitle,
+          outputDir: downloadDir,
         });
       } else if (parsed.type === 'converting') {
         this.currentPercent = 100;
@@ -120,6 +143,7 @@ export class DownloadManager {
           state: 'converting',
           percent: 100,
           title: this.currentTitle,
+          outputDir: downloadDir,
         });
       }
     };
@@ -176,6 +200,7 @@ export class DownloadManager {
           percent: 100,
           title: this.currentTitle,
           outputPath: this.currentOutputPath,
+          outputDir: downloadDir,
         });
       } else {
         const rawError =
@@ -186,7 +211,7 @@ export class DownloadManager {
           state: 'error',
           percent: this.currentPercent,
           title: this.currentTitle,
-          errorMessage: rawError.replace(/^ERROR:\s*/i, ''),
+          errorMessage: formatDownloadError(rawError, platform, cookiesBrowser),
         });
       }
     });

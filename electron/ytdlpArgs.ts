@@ -1,64 +1,61 @@
 import path from 'node:path';
-import type { FormatPresetId } from '../src/shared/types';
+import {
+  detectPlatformFromUrl,
+  getPlatformFolderName,
+  getPresetMediaKind,
+  isValidPlatformUrl,
+  type AppSettings,
+  type CookiesBrowser,
+  type FormatPresetId,
+  type PlatformId,
+} from '../src/shared/types';
 
-const ALLOWED_HOSTS = new Set([
-  'youtube.com',
-  'www.youtube.com',
-  'm.youtube.com',
-  'music.youtube.com',
-  'youtu.be',
-  'www.youtu.be',
-]);
+export { detectPlatformFromUrl, isValidPlatformUrl };
 
 export function isValidYouTubeUrl(rawUrl: string): boolean {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return false;
-
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return false;
-  }
-
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    return false;
-  }
-
-  const host = parsed.hostname.toLowerCase();
-  if (!ALLOWED_HOSTS.has(host)) {
-    return false;
-  }
-
-  if (host === 'youtu.be' || host === 'www.youtu.be') {
-    const id = parsed.pathname.replace(/^\/+/, '').split('/')[0];
-    return Boolean(id && id.length >= 6);
-  }
-
-  if (parsed.pathname === '/watch') {
-    const v = parsed.searchParams.get('v');
-    return Boolean(v && v.trim().length >= 6);
-  }
-
-  if (
-    parsed.pathname.startsWith('/shorts/') ||
-    parsed.pathname.startsWith('/live/') ||
-    parsed.pathname.startsWith('/embed/')
-  ) {
-    const segments = parsed.pathname.split('/').filter(Boolean);
-    return Boolean(segments[1] && segments[1].length >= 6);
-  }
-
-  return false;
+  return isValidPlatformUrl(rawUrl, 'youtube');
 }
 
-export function buildYtDlpArgs(
-  url: string,
+export function resolveDownloadDir(
+  settings: Pick<AppSettings, 'downloadDirMp4' | 'downloadDirMp3'>,
+  platform: PlatformId,
   preset: FormatPresetId,
-  downloadDir: string,
-  ffmpegPath?: string | null,
-): string[] {
-  const outputTemplate = path.join(downloadDir, '%(title).180s.%(ext)s');
+): string {
+  const isMp3 = platform === 'youtube' && getPresetMediaKind(preset) === 'mp3';
+  if (isMp3) {
+    return settings.downloadDirMp3;
+  }
+  return path.join(settings.downloadDirMp4, getPlatformFolderName(platform));
+}
+
+export interface BuildYtDlpArgsOptions {
+  url: string;
+  platform: PlatformId;
+  preset: FormatPresetId;
+  downloadDir: string;
+  ffmpegPath?: string | null;
+  cookiesBrowser?: CookiesBrowser;
+}
+
+export function buildYtDlpArgs(options: BuildYtDlpArgsOptions): string[] {
+  const {
+    url,
+    platform,
+    preset,
+    downloadDir,
+    ffmpegPath,
+    cookiesBrowser = 'none',
+  } = options;
+
+  const effectivePreset: FormatPresetId =
+    platform === 'youtube' ? preset : 'mp4-best';
+
+  const filenameTemplate =
+    platform === 'youtube'
+      ? '%(title).180s.%(ext)s'
+      : '%(title,id).120s [%(id)s].%(ext)s';
+
+  const outputTemplate = path.join(downloadDir, filenameTemplate);
 
   const args: string[] = [
     '--no-playlist',
@@ -66,6 +63,7 @@ export function buildYtDlpArgs(
     '--progress',
     '--no-colors',
     '--no-simulate',
+    '--windows-filenames',
     '--print',
     'before_dl:MYDL_TITLE:%(title)s',
     '--print',
@@ -78,7 +76,11 @@ export function buildYtDlpArgs(
     args.push('--ffmpeg-location', ffmpegPath);
   }
 
-  switch (preset) {
+  if (cookiesBrowser && cookiesBrowser !== 'none') {
+    args.push('--cookies-from-browser', cookiesBrowser);
+  }
+
+  switch (effectivePreset) {
     case 'mp4-best':
       args.push(
         '-f',
@@ -148,6 +150,40 @@ export function buildYtDlpArgs(
 
   args.push('--', url.trim());
   return args;
+}
+
+export function formatDownloadError(
+  rawError: string,
+  platform: PlatformId,
+  cookiesBrowser: CookiesBrowser,
+): string {
+  const cleaned = rawError.replace(/^ERROR:\s*/i, '').trim();
+  const lower = cleaned.toLowerCase();
+
+  if (
+    lower.includes('could not copy') &&
+    lower.includes('cookie')
+  ) {
+    return 'Não foi possível ler os cookies porque o navegador está aberto. Feche o navegador selecionado (ou use Firefox) e tente novamente.';
+  }
+
+  if (lower.includes('dpapi') || lower.includes('decrypt')) {
+    return 'Não foi possível descriptografar os cookies do navegador. Tente fechar o navegador ou usar Firefox nas Configurações.';
+  }
+
+  if (
+    platform === 'instagram' &&
+    cookiesBrowser === 'none' &&
+    (lower.includes('login required') ||
+      lower.includes('cookies') ||
+      lower.includes('sign in') ||
+      lower.includes('rate-limit') ||
+      lower.includes('not available'))
+  ) {
+    return 'O Instagram exigiu login para este conteúdo. Ative "Cookies do navegador" nas Configurações e tente novamente.';
+  }
+
+  return cleaned || 'Não foi possível concluir o download.';
 }
 
 export type ParsedLine =

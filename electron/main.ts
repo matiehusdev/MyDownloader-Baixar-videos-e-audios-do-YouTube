@@ -9,7 +9,7 @@ import {
   shell,
 } from 'electron';
 import {
-  getPresetMediaKind,
+  detectPlatformFromUrl,
   type AppSettings,
   type DownloadProgressEvent,
   type MediaKind,
@@ -17,6 +17,7 @@ import {
 } from '../src/shared/types';
 import { loadSettings, saveSettings } from './configStore';
 import { DownloadManager } from './downloader';
+import { resolveDownloadDir } from './ytdlpArgs';
 
 let mainWindow: BrowserWindow | null = null;
 const downloadManager = new DownloadManager();
@@ -120,14 +121,22 @@ function registerIpcHandlers(): void {
     'download:start',
     async (_event, req: StartDownloadRequest) => {
       const settings = loadSettings();
-      const mediaKind = getPresetMediaKind(req.preset);
-      const targetDir =
-        mediaKind === 'mp3' ? settings.downloadDirMp3 : settings.downloadDirMp4;
+      const effectivePlatform =
+        detectPlatformFromUrl(req.url) ?? req.platform ?? 'youtube';
+      const targetDir = resolveDownloadDir(
+        settings,
+        effectivePlatform,
+        req.preset,
+      );
 
       return downloadManager.start(
-        req.url,
-        req.preset,
-        targetDir,
+        {
+          url: req.url,
+          platform: effectivePlatform,
+          preset: req.preset,
+          downloadDir: targetDir,
+          cookiesBrowser: settings.cookiesBrowser,
+        },
         (progressEvent: DownloadProgressEvent) => {
           if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send('download:progress', progressEvent);

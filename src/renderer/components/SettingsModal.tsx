@@ -1,6 +1,11 @@
 import { useEffect } from 'react';
 import { FolderOpen, Monitor, Moon, Sun, X } from 'lucide-react';
-import type { AppSettings, MediaKind, ThemeMode } from '../../shared/types';
+import type {
+  AppSettings,
+  CookiesBrowser,
+  MediaKind,
+  ThemeMode,
+} from '../../shared/types';
 import logoStackedDark from '../assets/logo-stacked-dark.png';
 import logoStackedLight from '../assets/logo-stacked-light.png';
 
@@ -10,6 +15,7 @@ interface SettingsModalProps {
   settings: AppSettings;
   onClose: () => void;
   onThemeChange: (theme: ThemeMode) => void;
+  onCookiesBrowserChange: (browser: CookiesBrowser) => void;
   onSelectFolder: (kind: MediaKind) => void;
   onOpenFolder: (folderPath: string) => void;
 }
@@ -20,12 +26,20 @@ const THEME_OPTIONS: { id: ThemeMode; label: string; icon: typeof Sun }[] = [
   { id: 'system', label: 'Sistema', icon: Monitor },
 ];
 
+const COOKIES_OPTIONS: { id: CookiesBrowser; label: string }[] = [
+  { id: 'none', label: 'Nenhum (somente conteúdos públicos)' },
+  { id: 'chrome', label: 'Google Chrome' },
+  { id: 'edge', label: 'Microsoft Edge' },
+  { id: 'firefox', label: 'Mozilla Firefox' },
+];
+
 export function SettingsModal({
   isOpen,
   appVersion,
   settings,
   onClose,
   onThemeChange,
+  onCookiesBrowserChange,
   onSelectFolder,
   onOpenFolder,
 }: SettingsModalProps) {
@@ -111,6 +125,9 @@ export function SettingsModal({
           <div className="folder-box" title={settings.downloadDirMp4}>
             {settings.downloadDirMp4 || 'Nenhuma pasta selecionada'}
           </div>
+          <span className="field-hint">
+            Subpastas YouTube, Instagram e TikTok são criadas automaticamente.
+          </span>
           <div className="folder-actions">
             <button
               type="button"
@@ -152,6 +169,30 @@ export function SettingsModal({
               <span>Abrir</span>
             </button>
           </div>
+        </div>
+
+        <div className="modal-section">
+          <label htmlFor="cookies-browser" className="field-label">
+            Cookies do navegador (Instagram / Stories)
+          </label>
+          <select
+            id="cookies-browser"
+            className="select-input"
+            value={settings.cookiesBrowser}
+            onChange={(e) =>
+              onCookiesBrowserChange(e.target.value as CookiesBrowser)
+            }
+          >
+            {COOKIES_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          <span className="field-hint">
+            Opcional: use para baixar Stories ou posts do Instagram que exigirem
+            login.
+          </span>
         </div>
       </div>
     </div>

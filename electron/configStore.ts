@@ -1,9 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
-import type { AppSettings, ThemeMode } from '../src/shared/types';
+import type {
+  AppSettings,
+  CookiesBrowser,
+  ThemeMode,
+} from '../src/shared/types';
 
 const VALID_THEMES = new Set<ThemeMode>(['light', 'dark', 'system']);
+const VALID_COOKIES_BROWSERS = new Set<CookiesBrowser>([
+  'none',
+  'chrome',
+  'edge',
+  'firefox',
+]);
 
 interface LegacyAppSettings extends Partial<AppSettings> {
   downloadDir?: string;
@@ -25,6 +35,7 @@ export function getDefaultSettings(): AppSettings {
     theme: 'system',
     downloadDirMp4: defaultDownloads,
     downloadDirMp3: defaultDownloads,
+    cookiesBrowser: 'none',
   };
 }
 
@@ -45,6 +56,11 @@ export function loadSettings(): AppSettings {
         ? parsed.theme
         : defaults.theme;
 
+    const cookiesBrowser: CookiesBrowser =
+      parsed.cookiesBrowser && VALID_COOKIES_BROWSERS.has(parsed.cookiesBrowser)
+        ? parsed.cookiesBrowser
+        : defaults.cookiesBrowser;
+
     const legacyFallback = normalizeDir(
       parsed.downloadDir,
       defaults.downloadDirMp4,
@@ -54,6 +70,7 @@ export function loadSettings(): AppSettings {
       theme,
       downloadDirMp4: normalizeDir(parsed.downloadDirMp4, legacyFallback),
       downloadDirMp3: normalizeDir(parsed.downloadDirMp3, legacyFallback),
+      cookiesBrowser,
     };
   } catch {
     return defaults;
@@ -69,6 +86,11 @@ export function saveSettings(partial: Partial<AppSettings>): AppSettings {
         : current.theme,
     downloadDirMp4: normalizeDir(partial.downloadDirMp4, current.downloadDirMp4),
     downloadDirMp3: normalizeDir(partial.downloadDirMp3, current.downloadDirMp3),
+    cookiesBrowser:
+      partial.cookiesBrowser &&
+      VALID_COOKIES_BROWSERS.has(partial.cookiesBrowser)
+        ? partial.cookiesBrowser
+        : current.cookiesBrowser,
   };
 
   const configPath = getConfigPath();
